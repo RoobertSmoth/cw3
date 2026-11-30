@@ -1,0 +1,226 @@
+storage
+
+	// //auto scene = config.scene;
+	// auto scene = rapidobj::ParseFile(config.scene.baseSceneOBJ);
+	// rapidobj::Triangulate(scene); //returns bool not scene
+
+	// //could have been made into a struct
+	// std::vector<Vec3f> positions;
+	// std::vector<Vec3f> normals;
+	// std::vector<Vec3f> texcoords;
+    
+
+	// 	//apparently this is called a meshloader
+	// for (auto const& shape : scene.shapes){
+	// 	for (auto const& idx : shape.mesh.indices){
+	// 		normals.emplace_back(
+	// 			Vec3f{
+	// 				scene.attributes.normals[idx.normal_index*3+0],
+	// 				scene.attributes.normals[idx.normal_index*3+1],
+	// 				scene.attributes.normals[idx.normal_index*3+2],
+	// 			}
+	// 		);
+
+	// 		//position turn
+	// 		positions.emplace_back(
+	// 			Vec3f{
+	// 				scene.attributes.positions[idx.position_index*3+0],
+	// 				scene.attributes.positions[idx.position_index*3+1],
+	// 				scene.attributes.positions[idx.position_index*3+2],
+	// 			}
+	// 		);
+
+	// 		//tex turn?
+	// 		texcoords.emplace_back(
+	// 			Vec3f{
+	// 				scene.attributes.texcoords[idx.texcoord_index*2+0],
+	// 				scene.attributes.texcoords[idx.texcoord_index*2+1],
+	// 				scene.attributes.texcoords[idx.texcoord_index*2+2],
+	// 			}
+	// 		);
+
+	// 	}
+	// }
+
+	//1.6
+	/*
+	scene.extraobj contains list of 0+ obj files.
+	scene.instances includes  info about objects placement
+	each instance includes extraobjectindex, identifies type of object via scene.extraobj array
+	e.g extraobjectindex = 0 draws model in scene.etxraobj[0], extraobjectindex = 1 draws scene.extraobj[1]
+	there is position and rotation that should be apploied to plce it in the woreld 
+	can construct final rotation by computing rotation matrices with make_rotation_{x,y,z} * Rx, Ry, Rz (in order)
+	must only load each extra object once, regardless of number of instances
+	make wure extra objects shaded correctly, correctly transformed normals 
+	obj model can contain multiple parts with separate material properties. must handle this, give each part correct material. 
+	consider same material properties in 1.5
+	use same default.{vert,frag} shaders for instanced objects
+	*/
+
+	//PICKUP 1.6
+	/*
+	load base once
+	loop tthrough scene/extraobj once store each loaded model in list/vector
+	add model matrix uniform to default.vert
+	multiply vertex positions by uMOdel to transform them froom local object space to world space 
+	then multiply by camera/projectino matrix
+	transform vertex normals using rotatino part of uModel model * normal so lighting rotates properly with object insteda of staying fixed
+	draw scene with identity matrix
+	loop through every entry in scene.instances
+	look up preloaded model corresponding to instance.extraobjectindex
+	build rotation matrix by makerutationxyz * RX RY RZ
+	combine translation and rotatino so thatrotation happens around objects local origin
+	translation to instance.positino = M = t * (rx *  ry * rz)
+	upload umodel instances to shader
+	loop over all metrial, bind the texture
+	clean up vao, vbo and texture when program exits.
+
+	*/
+
+	//create texture
+
+	//load image first
+	//may fail
+	//no point allocating resource ahead of time
+	//config.scene.baseSceneOBJ
+
+	//get path
+// 	std::filesystem::path objPath(config.scene.baseSceneOBJ);
+// 	std::filesystem::path texPath = objPath.parent_path() / scene.materials[0].diffuse_texname;
+// 	stbi_set_flip_vertically_on_load(true);
+// 	int w, h, channels;
+// 	stbi_uc* ptr = stbi_load( texPath.string().c_str(), &w, &h, &channels, 4);
+
+// 	if (!ptr){
+// 		throw Error( "Unable to load image'{}'", texPath.string());
+// 	}
+// 	//gen texture object and initialize texture with image
+// 	GLuint tex = 0;
+
+// 	glGenTextures( 1, &tex );
+// 	glBindTexture( GL_TEXTURE_2D, tex );
+// 	glTexImage2D( GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, ptr );
+// 	stbi_image_free( ptr );
+// 	// Generate mipmap hierarchy
+// 	glGenerateMipmap( GL_TEXTURE_2D );
+
+// 	// Configure texture
+// 	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
+// 	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR );
+// 	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
+// 	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
+// 	glTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, 6.f );
+
+
+// 	//end texturing
+
+// 	std::size_t vxtraObjertexCount = positions.size();
+// 	//std::print("name: {}", scene.materials[0].diffuse_texname);
+
+// 	//PICKUP: 1.4 TEXTURING - done
+
+// 	//std::filesystem::path("assets/cw3/L4343A-4k.jpeg");
+// 	//make vao
+// 	GLuint positionVBO = 0;
+// 	glGenBuffers( 1, &positionVBO );
+// 	glBindBuffer( GL_ARRAY_BUFFER, positionVBO );
+// 	glBufferData( GL_ARRAY_BUFFER, positions.size() * sizeof(Vec3f), positions.data(), GL_STATIC_DRAW );
+
+
+// 	GLuint texVBOxtraObj = 0;
+// 	glGenBuffers( 1, &texVBO );
+// 	glBindBuffer( GL_ARRAY_BUFFER, texVBO );
+// 	glBufferData( GL_ARRAY_BUFFER, texcoords.size() * sizeof(Vec3f), texcoords.data(), GL_STATIC_DRAW );
+
+
+// 	// GLuint colorVBO = 0;
+// 	// glGenBuffers( 1, &colorVBO );
+// 	// glBindBuffer( GL_ARRAY_BUFFER, colorVBO );
+// 	// glBufferData( GL_ARRAY_BUFFER, aMeshData.colors.size() * sizeof(Vec3f), aMeshData.colors.data(), GL_STATIC_DRAW );
+
+// 	GLuint normalVBO = 0;
+// 	glGenBuffers( 1, &normalVBO );
+// 	glBindBuffer( GL_ARRAY_BUFFER, normalVBO );
+// 	glBufferData( GL_ARRAY_BUFFER, normals.size() * sizeof(Vec3f), normals.data(), GL_STATIC_DRAW );
+
+// 	GLuint vao = 0;
+// 	glGenVertexArrays( 1, &vao );
+// 	glBindVertexArray( vao );
+
+// 	glBindBuffer( GL_ARRAY_BUFFER, positionVBO );
+// 	glVertexAttribPointer(
+// 		0, // location = 0 in vertex shader
+// 		3, GL_FLOAT, GL_FALSE, // 2 floats, not normalized to [0..1] (GL FALSE)
+// 		0, // stride = 0 indicates that there is no padding between inputs
+// 		0 // data starts at offset 0 in the VBO.
+// 	);
+// 	glEnableVertexAttribArray( 0 );
+
+// 	glBindBuffer( GL_ARRAY_BUFFER, texVBO );
+// 	glVertexAttribPointer(
+// 		1, // location = 1 in vertex shader
+// 		3, GL_FLOAT, GL_FALSE, // 3 floats, not normalized to [0..1] (GL FALSE)
+// 		sizeof(Vec3f), // see above
+// 		0 // see above
+// 	);
+// 	glEnableVertexAttribArray( 1 );
+
+
+// 	// glBindBuffer( GL_ARRAY_BUFFER, colorVBO );
+// 	// glVertexAttribPointer(
+// 	// 	1, // location = 1 in vertex shader
+// 	// 	3, GL_FLOAT, GL_FALSE, // 3 floats, not normalized to [0..1] (GL FALSE)
+// 	// 	0, // see above
+// 	// 	0 // see above
+// 	// );
+// 	// glEnableVertexAttribArray( 1 );std::filesystem::path objPath(config.scene.baseSceneOBJ);
+// 	std::filesystem::path texPath = objPath.parent_path() / scene.materials[0].diffuse_texname;
+// 	stbi_set_flip_vertically_on_load(true);
+// 	int w, h, channels;
+// 	stbi_uc* ptr = stbi_load( texPath.string().c_str(), &w, &h, &channels, 4);
+
+// 	if (!ptr){
+// 		throw Error( "Unable to load image'{}'", texPath.string());
+// 	}
+// 	//gen texture object and initialize texture with image
+// 	GLuint tex = 0;
+
+// 	glGenTextures( 1, &tex );
+// 	glBindTexture( GL_TEXTURE_2D, tex );
+// 	glTexImage2D( GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, ptr );
+// 	stbi_image_free( ptr );
+// 	// Generate mipmap hierarchy
+// 	glGenerateMipmap( GL_TEXTURE_2D );
+
+// 	// Configure texture
+// 	glTexParameteri( GL_T	Model base = load_model(config.scene.baseSceneOBJ, defaultTex);
+// 	std::vector<Model> extraObj;
+// 	for (auto const& path : config.scene.extraOBJ){
+// 		extraObj.push_back(load_model(path, defaultTex));
+// 	}
+// EXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
+// 	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR );
+// 	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
+// 	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
+// 	glTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY, 6.f );
+
+//multiple objects, multiple materials
+		// glUniform3fv( 5, 1, &object.materials[0].ambient[0]);	//uMatka
+		// glUniform3fv( 6, 1, &scene.materials[0].diffuse[0]); //uMatKd
+		// glUniform3fv( 7, 1, &scene.materials[0].specular[0] );		//uMatKs
+		// glUniform1f( 8, scene.materials[0].shininess ); //uMatNs, single val dont need &
+
+		// glActiveTexture( GL_TEXTURE0 );
+
+		// glBindVertexArray( vao );
+
+
+		// glUniformMatrix4fv(
+		// 	0,
+		// 	1, GL_TRUE, projCameraWorld.data()
+		// );
+
+		// glActiveTexture( GL_TEXTURE0);
+		// glBindTexture( GL_TEXTURE_2D, tex);
+		
+		// glDrawArrays(GL_TRIANGLES,0,vertexCount);

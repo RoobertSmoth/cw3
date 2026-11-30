@@ -1,0 +1,39 @@
+# Build directories & CMake / Premake outputs
+build/
+_build/
+_build_/
+bin/
+lib/
+obj/
+out/
+Makefile
+*.make
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+
+# Compiled binaries & object files
+*.o
+*.obj
+*.exe
+*.out
+*.app
+*.so
+*.dylib
+*.dll
+*.a
+*.lib
+*.zip
+
+# IDE & Editor folders
+.vscode/
+.vs/
+.idea/
+*.vcxproj*
+*.sln
+*.suo
+*.user
+
+# OS metadata
+.DS_Store
+Thumbs.db
