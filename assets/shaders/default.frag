@@ -49,12 +49,13 @@ void main()
 
     float ie = 0.0;
 
+    float nDotL = max(0.0, dot(n,l));
     vec3 ambient = ka * ia;
     vec3 diffuse = kd * (il/PI);
     vec3 specular = ((a + 2.0)/8.0) * ks * il * pow(  max(0.0,dot (h, n)), a);
 
 
-    oColor = ambient + (diffuse * max(0.0,dot(n, l))) + specular + ie;
+    oColor = ambient + ((diffuse + specular) * nDotL )+ ie;
     // p ios for the point lights coming in for 1.7
     for (int i = 0; i < uLightCount; i++){
         vec3 toLight = uLightPositions[i] - v2fPosition;
@@ -62,10 +63,11 @@ void main()
         vec3 pL = normalize(toLight);
         vec3 pIL = uLightColors[i]/distSq;
 
+        float pNDotL = max(0.0, dot(n, pL));
         vec3 pH = normalize(pL + v);
         vec3 pDiffuse = kd * (pIL/PI);
         vec3 pSpecular = ((a + 2.0)/8.0) * ks * pIL * pow(max(0.0, dot(pH, n)),a);
-        oColor += pSpecular + (pDiffuse * max(0.0, dot(n, pL))) + ie;
+        oColor += (pSpecular + pDiffuse) * pNDotL + ie;
     }
 
     vec3 normal = normalize(v2fNormal);
