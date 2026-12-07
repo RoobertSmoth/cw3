@@ -51,8 +51,10 @@ void main()
 
     vec3 ambient = ka * ia;
     vec3 diffuse = kd * (il/PI);
-    vec3 specular = ((a + 2.0)/8.0) * ks * il * pow(  max(0.0,dot (h, n)), a);
-
+    vec3 specular = vec3(0.0);
+    if (dot(n,l) > 0.0){
+        specular = ((a + 2.0)/8.0) * ks * il * pow(  max(0.0,dot (h, n)), a);
+    }
 
     oColor = ambient + (diffuse * max(0.0,dot(n, l))) + specular + ie;
     // p ios for the point lights coming in for 1.7
@@ -64,7 +66,10 @@ void main()
 
         vec3 pH = normalize(pL + v);
         vec3 pDiffuse = kd * (pIL/PI);
-        vec3 pSpecular = ((a + 2.0)/8.0) * ks * pIL * pow(max(0.0, dot(pH, n)),a);
+        vec3 pSpecular = vec3(0.0);
+        if (dot(n,pL) > 0.0){
+            vec3 pSpecular = ((a + 2.0)/8.0) * ks * pIL * pow(max(0.0, dot(pH, n)),a);
+        }
         oColor += pSpecular + (pDiffuse * max(0.0, dot(n, pL))) + ie;
     }
 
