@@ -58,6 +58,8 @@ struct Model{
 	std::vector<GLuint> textureID;
 }; 
 
+bool timePaused = false;
+
 //reusable function
 
 Model load_model(std::filesystem::path filePath, GLuint defaultTex){
@@ -424,11 +426,297 @@ int main( int aArgc, char* aArgv[] ) try
 		);
 	}
 
+	//2.1 skybox
+
+	ShaderProgram skybox_prog( {
+		{ GL_VERTEX_SHADER, "assets/shaders/skybox.vert" },
+		{ GL_FRAGMENT_SHADER, "assets/shaders/skybox.frag"  }
+	} );
+
+	ShaderProgram reflect_prog( {
+		{ GL_VERTEX_SHADER, "assets/shaders/reflect.vert" },
+		{ GL_FRAGMENT_SHADER, "assets/shaders/reflect.frag"  }
+	} );
+
+	GLuint skyboxTex = 0;
+	GLuint skyboxVAO = 0;
+	GLuint skyboxVBO = 0;
+	GLuint nightboxTex = 0;
+	GLuint nightboxVAO = 0;
+	GLuint nightboxVBO = 0;
+	GLuint dynamicTex = 0;
+	GLuint dynamicDepthTex = 0;
+	GLuint dynamicVAO = 0;
+	GLuint dynamicVBO = 0;
+
+	//GLuint dynamicFBO[6];
+	GLuint dynamicFBO;
+
+	if (config.features.skybox || config.features.reflections || config.features.dayNightCycle){
+		//means skybox is enabled
+		//order of cubemap is {+X, -X, +Y, -Y,+Z, -Z}
+		//cannot just be large box, needs to be infinitely away
+		//basecode already enables texture_cube_map_seameless
+
+		//config.scene.skybox //std::array<std::string, 6UL> RuntimeConfig::Scene::skybox
+		//begin texture
+
+		glGenTextures( 1, &skyboxTex );
+		glBindTexture( GL_TEXTURE_CUBE_MAP, skyboxTex );
+		stbi_set_flip_vertically_on_load(false); //not upside lol
+
+		for (int i = 0; i < 6; i ++){
+			//for the 6 faces
+			int w, h, channels;
+			stbi_uc* ptr = stbi_load( config.scene.skybox[i].c_str(), &w, &h, &channels, 4); //get imageee
+			if (!ptr){
+				throw Error( "Unable to load image'{}'", config.scene.skybox[i]);
+			}
+			//go through all texture targtes 
+			glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_SRGB8_ALPHA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, ptr); //white pixel
+			stbi_image_free(ptr);
+		}
+
+		// Configure texture
+		glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
+		glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
+		glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
+		glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
+		glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE );
+		glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+
+		//6 faces * 2 triangles * 3 vertices = 36
+		//cube at orighin 0,0
+		//(x,y,z) - (0,0,0) = (x,y,z)
+		std::array<Vec3f, 36> positions = {
+			{{-1, 1, -1}, {-1, -1, -1}, {1, -1, -1}, //back face
+			{1, -1, -1}, {1, 1, -1}, {-1, 1, -1},
+			{-1, -1, 1}, {-1, 1, 1}, {1, 1, 1},//front face
+			{1, 1, 1}, {1, -1, 1}, {-1, -1, 1},
+
+			{-1, -1, -1}, {-1, 1, -1}, {-1, 1, 1}, //left face
+			{-1, 1, 1}, {-1, -1, 1}, {-1, -1, -1},
+			{1, -1, 1}, {1, 1, 1}, {1, 1, -1},//right face
+			{1, 1, -1}, {1, -1, -1}, {1, -1, 1},
+
+			{-1, 1, -1}, {-1, 1, 1}, {1, 1, 1}, //top
+			{1, 1, 1}, {1, 1, -1}, {-1, 1, -1},
+			{-1, -1, -1}, {1, -1, -1}, {1, -1, 1}, //bott
+			{1, -1, 1}, {-1, -1, 1}, {-1, -1, -1},}
+		}; //thge cube positions for te cube
+
+		glGenBuffers( 1, &skyboxVBO );
+		glBindBuffer( GL_ARRAY_BUFFER, skyboxVBO );
+		glBufferData( GL_ARRAY_BUFFER, 36 * sizeof(Vec3f), positions.data(), GL_STATIC_DRAW );
+	
+		glGenVertexArrays( 1, &skyboxVAO );
+		glBindVertexArray( skyboxVAO );
+
+		glBindBuffer(GL_ARRAY_BUFFER, skyboxVBO);
+		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, 0);
+		glEnableVertexAttribArray(0);
+		glBindVertexArray(0);
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+	}
+
+	//dynamic
+
+	//if (config.features.dynamicReflections){
+
+		//code below is copied from skybox
+		//means night is enabled
+		//order of cubemap is {+X, -X, +Y, -Y,+Z, -Z}
+		//cannot just be large box, needs to be infinitely away
+		//basecode already enables texture_cube_map_seameless
+
+		//config.scene.skybox //std::array<std::string, 6UL> RuntimeConfig::Scene::skybox
+		//begin texture
+		//might need to skip insteance [0]
+		//set uyp cubemap and rtexture oustide
+		//custome framebufer obnject
+		//might bneed 6 framebuffer objects
+		//steos:
+		/*
+		0 = default framebuffer = screen
+		- crearte attachements textures, NO renderbuffers
+		- create FBO
+		- bind textures FBO
+		- render it from application, the 6 faces
+		- use
+
+	// 	*/
+	// 	glGenTextures( 1, &dynamicTex );
+	// 	glBindTexture( GL_TEXTURE_CUBE_MAP, dynamicTex );
+	// 	stbi_set_flip_vertically_on_load(false); //not upside lol
+
+	// 	for (int i = 0; i < 6; i ++){
+	// 		//for the 6 faces
+	// 		//unsigned char white[4] = {255,255,255,255};
+	// 		glTexImage2D( GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_SRGB8_ALPHA8, 512, 512, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr); //white pixel
+	// 	}
+
+	// 	// Configure texture
+	// 	glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
+	// 	glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
+	// 	glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
+	// 	glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
+	// 	glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE );
+	// 	//glTexParameteri( GL_DEPTH_COMPONENT24, 512,512 );
+	// 	glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+
+	// 	//should be good?
+
+	// 	//make depth texture
+	// 	glGenTextures( 1, &dynamicDepthTex );
+	// 	glBindTexture( GL_TEXTURE_2D, dynamicDepthTex );
+	// 	glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, 512, 512, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+	// 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	// 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	// 	glBindTexture(GL_TEXTURE_2D, 0);
+
+	// 	//REUSE Skybox vao and vbo
+	// 	glGenFramebuffers(1, &dynamicFBO);
+	// 	glBindFramebuffer(GL_FRAMEBUFFER, dynamicFBO);
+	// 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, dynamicDepthTex, 0);
+    // 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X, dynamicTex, 0);
+	// 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	// }	
+	
+
+	// if (config.features.dayNightCycle){
+
+	// 	//code below is copied from skybox
+	// 	//means night is enabled
+	// 	//order of cubemap is {+X, -X, +Y, -Y,+Z, -Z}
+	// 	//cannot just be large box, needs to be infinitely away
+	// 	//basecode already enables texture_cube_map_seameless
+
+	// 	//config.scene.skybox //std::array<std::string, 6UL> RuntimeConfig::Scene::skybox
+	// 	//begin texture
+
+	// 	glGenTextures( 1, &nightboxTex );
+	// 	glBindTexture( GL_TEXTURE_CUBE_MAP, nightboxTex );
+	// 	stbi_set_flip_vertically_on_load(false); //not upside lol
+
+	// 	for (int i = 0; i < 6; i ++){
+	// 		//for the 6 faces
+	// 		int w, h, channels;
+	// 		stbi_uc* ptr = stbi_load( config.scene.nightbox[i].c_str(), &w, &h, &channels, 4); //get imageee
+	// 		if (!ptr){
+	// 			throw Error( "Unable to load image'{}'", config.scene.nightbox[i]);
+	// 		}
+	// 		//go through all texture targtes 
+	// 		glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, GL_SRGB8_ALPHA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, ptr); //white pixel
+	// 		stbi_image_free(ptr);
+	// 	}
+
+	// 	// Configure texture
+	// 	glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
+	// 	glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
+	// 	glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE );
+	// 	glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE );
+	// 	glTexParameteri( GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE );
+	// 	glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+
+	// 	//6 faces * 2 triangles * 3 vertices = 36
+	// 	//cube at orighin 0,0
+	// 	//(x,y,z) - (0,0,0) = (x,y,z)
+	// 	std::array<Vec3f, 36> positions = {
+	// 		{{-1, 1, -1}, {-1, -1, -1}, {1, -1, -1}, //back face
+	// 		{1, -1, -1}, {1, 1, -1}, {-1, 1, -1},
+	// 		{-1, -1, 1}, {-1, 1, 1}, {1, 1, 1},//front face
+	// 		{1, 1, 1}, {1, -1, 1}, {-1, -1, 1},
+
+	// 		{-1, -1, -1}, {-1, 1, -1}, {-1, 1, 1}, //left face
+	// 		{-1, 1, 1}, {-1, -1, 1}, {-1, -1, -1},
+	// 		{1, -1, 1}, {1, 1, 1}, {1, 1, -1},//right face
+	// 		{1, 1, -1}, {1, -1, -1}, {1, -1, 1},
+
+	// 		{-1, 1, -1}, {-1, 1, 1}, {1, 1, 1}, //top
+	// 		{1, 1, 1}, {1, 1, -1}, {-1, 1, -1},
+	// 		{-1, -1, -1}, {1, -1, -1}, {1, -1, 1}, //bott
+	// 		{1, -1, 1}, {-1, -1, 1}, {-1, -1, -1},}
+	// 	}; //thge cube positions for te cube
+
+	// 	glGenBuffers( 1, &nightboxVBO );
+	// 	glBindBuffer( GL_ARRAY_BUFFER, nightboxVBO );
+	// 	glBufferData( GL_ARRAY_BUFFER, 36 * sizeof(Vec3f), positions.data(), GL_STATIC_DRAW );
+	
+	// 	glGenVertexArrays( 1, &nightboxVAO );
+	// 	glBindVertexArray( nightboxVAO );
+
+	// 	glBindBuffer(GL_ARRAY_BUFFER, nightboxVBO);
+	// 	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, 0);
+	// 	glEnableVertexAttribArray(0);
+	// 	glBindVertexArray(0);
+	// 	glBindBuffer(GL_ARRAY_BUFFER, 0);
+	//}	
+	//float timer = 12.0; 
+	float timer = 10.0; //10:00-16:00pm day, 22:00-4:00 night. linearly interpolate for others. affects both skybox and reflections
+	//day-night should take 30 seconds. pause by pressing p. press again to resume animatino 
+	//25/30 = 0.8 hours per frame
+
+	//night slider thing
+	float slider = 0.f;
+	double lastTime = glfwGetTime();
+
 	// Main loop
 	auto last = Clock::now();
 
 	while( !glfwWindowShouldClose( window ) )
-	{
+	{	
+
+		//time stuff
+		double currentTime = glfwGetTime();
+		double dif = (currentTime-lastTime);
+		lastTime = currentTime;
+		//std::print("TIme: {}", glfwGetTime());
+		if( config.features.dayNightCycle && !timePaused){
+			//enabled
+			timer += dif * 0.8;
+			if (timer >= 24.0f){
+				//reached 24:00 need to go back
+				timer -= 24.0f;
+			}
+		}
+		else{
+			slider =0.f; //unneeded so pure day
+		}
+
+		//sun. rises in x+, sets in x-. peak is y+, lowest is y-
+		//x+ (1,0,0) y+ (0,1,0) | x is cos and y is sin makes circle
+		float sunAngle = (timer-6.0)/24.0 * 2 * M_PI;
+		Vec3f sunDirection;
+		sunDirection.x = cos(sunAngle); //where the sun is in the sky (overhead)
+		sunDirection.y = sin(sunAngle); //sun height >0 from 6-18:00 in the sky, otherwise below ground
+		sunDirection.z = 0.f;
+		//dim sun colur at night
+		Vec3f sunColor = config.scene.sunColor * std::max(0.0f, sunDirection.y); //change dynamically depending on sun
+
+		//night slider thing
+		//slider = 0, day, 1 - night
+		if (timer <= 16.f && timer >= 10.f){
+			//dayyy
+			slider = 0;
+		}
+		else if (timer > 16.f && timer <= 22.f){
+			//4pm to 10pm going to night
+			slider = (timer-16.f)/6.0;
+		}
+		else if ((timer > 22.f && timer <= 24.f) || (timer >= 0.f && timer <=4.f)){
+			//10-12am, 12am-4am
+			//pure night
+			slider = 1.f;
+		}
+
+		else{
+			//4am-10
+			slider = 1.f - ((timer - 4.f)/6.f);
+		}
+		if (!config.features.dayNightCycle){
+			slider = 0.0f;
+		}
+		
 		// Check if window was resized.
 		{
 			int nwidth, nheight;
@@ -482,14 +770,56 @@ int main( int aArgc, char* aArgv[] ) try
 
 		//TODO: draw frame
 
+		// if (config.features.dynamicReflections && !config.scene.instances.empty()){
+		// 	//2.5 things
+		// 	Mat44f firstModel = make_translation(config.scene.instances[0].position);
+		// 	Vec3f center = {firstModel[0,3], firstModel[1,3], firstModel[2,3]};
+		// 	Mat44f cubeProj = make_perspective_projection( 
+		// 			config.camera.fov * std::numbers::pi_v<float> / 180.f,
+		// 			nwidth/float(nheight),
+		// 			config.camera.nearDist, config.camera.farDist 
+		// 		); //copied from above
+
+		// 	const Vec3f dirs[6] = {
+		// 		{ 1.f,  0.f,  0.f}, {-1.f,  0.f,  0.f},
+		// 		{ 0.f,  1.f,  0.f}, { 0.f, -1.f,  0.f},
+		// 		{ 0.f,  0.f,  1.f}, { 0.f,  0.f, -1.f}
+		// 	};
+		// 	const Vec3f ups[6] = {
+		// 		{0.f, -1.f,  0.f}, {0.f, -1.f,  0.f},
+		// 		{0.f,  0.f,  1.f}, {0.f,  0.f, -1.f},
+		// 		{0.f, -1.f,  0.f}, {0.f, -1.f,  0.f}
+		// 	};
+
+		// 	glBindFramebuffer(GL_FRAMEBUFFER, dynamicFBO);
+		// 	glViewport(0,0,512,512);
+			
+		// 	int lightCount = std::min<int>(6, config.scene.lights.size());
+
+		// 	for (int face = 0; face < 6; face++)
+		// 	{
+		// 		glFramebufferTexture2D(
+		// 			GL_FRAMEBUFFER,
+		// 			GL_COLOR_ATTACHMENT0,
+		// 			GL_TEXTURE_CUBE_MAP_POSITIVE_X + face,
+		// 			dynamicTex,
+		// 			0
+		// 		);
+		// 	}
+
+		// started work on 2.5 but honestly it was kind of hard
+		// }	
+
 		glClear( GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT );
-		glUseProgram( prog.programId() );
 
 		//Vec3f camPos = {-camera.world_to_camera()[0,3], -camera.world_to_camera()[1,3],-camera.world_to_camera()[2,3]};
 		//camera wiolll always be at 0,0,0 in cameraspace
 		Mat44f cameraToWorld = invert(camera.world_to_camera()); //camera -> world
 		Vec4f camPos = cameraToWorld * Vec4f{0.0,0.0,0.0,1.0};
-		glUniformMatrix4fv( 0, 1, GL_TRUE, projCameraWorld.data() );
+
+		int lightCount = std::min<int>(6,config.scene.lights.size()); //no more than 6 is allowed
+		
+		
 		
 		//questions;
 		//how to get camera pos COMPLETE
@@ -497,31 +827,86 @@ int main( int aArgc, char* aArgv[] ) try
 		//seems like tehres multiple materials e.g [0] 
 		//how to convert rapiodobj to constant  COMPLETE
 		//khronos 
+
+		//2.2 need to check for reflection
+		glUseProgram( prog.programId() ); //default
+
+		//i dont think this stuff changes for default or reflect
+		glUniformMatrix4fv( 0, 1, GL_TRUE, projCameraWorld.data() );
 		glUniform3fv( 1, 1, &camPos.x );					//uCameraPos
-		glUniform3fv( 2, 1, &config.scene.sunDirection.x ); //uSunDirection
-		glUniform3fv( 3, 1, &config.scene.sunColor.x );		//uSunColor
+		if (config.features.dayNightCycle){
+			glUniform3fv( 2, 1, &sunDirection.x); //uSunDirection
+			glUniform3fv( 3, 1, &sunColor.x );		//uSunColor
+		}
+		else{
+			glUniform3fv( 2, 1, &config.scene.sunDirection.x ); //uSunDirection
+			glUniform3fv( 3, 1, &config.scene.sunColor.x );		//uSunColor
+		}
 		glUniform3fv( 4, 1, &config.scene.sceneAmbient.x ); //uSceneAmbient
 
-	
-
-		//fine as of 1.6 &=^6^
-		//below needs to change doeee
-
-		//1.7 stuff:
-		int lightCount = std::min<int>(6,config.scene.lights.size()); //no more than 6 is allowed
 		glUniform1i(10, lightCount); //lightCount location 10
+
 		for (int i = 0; i < lightCount; i++){
 			glUniform3fv(11 + i, 1, &config.scene.lights[i].position.x);
 			glUniform3fv(17+i, 1, &config.scene.lights[i].color.x); //color
 		}
 
+		//fine as of 1.6 &=^6^
+		//below needs to change doeee
+
+		//1.7 stuff:
+		//2.2 stuff too, need to check if reflections is activated
+		if (config.features.reflections){ //if not used, no need to load
+			glUseProgram( reflect_prog.programId() ); //default
+
+			//i dont think this stuff changes for default or reflect
+			glUniformMatrix4fv( 0, 1, GL_TRUE, projCameraWorld.data() );
+			glUniform3fv( 1, 1, &camPos.x );					//uCameraPos
+			if (config.features.dayNightCycle){
+				glUniform3fv( 2, 1, &sunDirection.x); //uSunDirection
+				glUniform3fv( 3, 1, &sunColor.x );		//uSunColor
+			}
+			else{
+				glUniform3fv( 2, 1, &config.scene.sunDirection.x ); //uSunDirection
+				glUniform3fv( 3, 1, &config.scene.sunColor.x );		//uSunColor
+			}
+			glUniform3fv( 4, 1, &config.scene.sceneAmbient.x ); //uSceneAmbient
+
+			glUniform1i(10, lightCount); //lightCount location 10
+
+			for (int i = 0; i < lightCount; i++){
+				glUniform3fv(11 + i, 1, &config.scene.lights[i].position.x);
+				glUniform3fv(17+i, 1, &config.scene.lights[i].color.x); //color
+			}
+
+			//need skybox
+			glActiveTexture(GL_TEXTURE18);
+			glBindTexture(GL_TEXTURE_CUBE_MAP, skyboxTex);
+			glActiveTexture(GL_TEXTURE19);
+			glBindTexture(GL_TEXTURE_CUBE_MAP, nightboxTex);
+
+			glUseProgram( prog.programId() ); //set back
+		}
+	
+	
+
 		Mat44f identity{{1.f, 0.f, 0.f, 0.f,
 						0.f, 1.f, 0.f, 0.f,
 						0.f, 0.f, 1.f, 0.f,
 						0.f, 0.f, 0.f, 1.f}};
-		glUniformMatrix4fv(9,1,GL_TRUE, identity.data());
+
+		
 		for (auto sub: base.subMeshes){
 			auto const& mat  = base.materials[sub.materialNum];
+			if (config.features.reflections && mat.illum == 8) {
+				glUseProgram( reflect_prog.programId() );
+				glUniform1f(23, slider);
+			} else {
+				glUseProgram( prog.programId() );
+			}
+			glUniformMatrix4fv(9,1,GL_TRUE, identity.data());
+
+			
 			glUniform3fv( 5, 1, &mat.ambient[0]);	//uMatka
 			glUniform3fv( 6, 1, &mat.diffuse[0]); //uMatKd
 			glUniform3fv( 7, 1, &mat.specular[0] );		//uMatKs //needs to be [0] to get address of first thing
@@ -534,14 +919,52 @@ int main( int aArgc, char* aArgv[] ) try
 		}
 
 		for (size_t i = 0; i < config.scene.instances.size(); i++){
-			glUniformMatrix4fv(
-			9,
-			1, GL_TRUE, instanceMat[i].data()
-			);
+			//2.5:
+			/*
+			if i = 0, first instance, render a reflection cube on this. keep static cube maps for skuybox
+			research custom framebuffer in opengl, iuse it to render to texture.
+			simple approach render each of six faces of cube separately by rendering scene six times
+			dynamic cube map only be created, drawn and usede whwn features.dynamicreflections is enabled.
+			implement code for rendering cube map faces in assets/shaders/drawCubemap.*
+			dynamic cube map only be applied to first extra object instance. use custom shader pair for this.
+			if dynamicreflections:
+				reender whole scene 6 times to cubemap faces
+				bind resulting cubemap as texture
+				render mesh with current objects shader
+			*/
+			
 
 			auto const& model = extraObj[config.scene.instances[i].extraObjectIndex];
+			if (i == 0 && config.features.dynamicReflections){
+				//instance[0]
+					//2.5
+
+				//Setu up cubemap
+				//code below is copied from skybox
+				//means night is enabled
+				//order of cubemap is {+X, -X, +Y, -Y,+Z, -Z}
+				//cannot just be large box, needs to be infinitely away
+				//basecode already enables texture_cube_map_seameless
+
+				//config.scene.skybox //std::array<std::string, 6UL> RuntimeConfig::Scene::skybox
+				//begin texture
+
+			}
 			for (auto sub: model.subMeshes){
 				auto const& mat  = model.materials[sub.materialNum];
+
+				if (config.features.reflections && mat.illum == 8) {
+					glUseProgram( reflect_prog.programId() );
+					glUniform1f(23, slider);
+				} else {
+					glUseProgram( prog.programId() );
+				}
+
+				glUniformMatrix4fv(
+				9,
+				1, GL_TRUE, instanceMat[i].data()
+				);
+
 				glUniform3fv( 5, 1, &mat.ambient[0]);	//uMatka
 				glUniform3fv( 6, 1, &mat.diffuse[0]); //uMatKd
 				glUniform3fv( 7, 1, &mat.specular[0] );		//uMatKs //needs to be [0] to get address of first thing
@@ -551,7 +974,37 @@ int main( int aArgc, char* aArgv[] ) try
 				glBindTexture(GL_TEXTURE_2D, model.textureID[sub.materialNum]);
 				glBindVertexArray( sub.vaoNum );
 				glDrawArrays(GL_TRIANGLES, 0, sub.vertexCount);
+
 			}
+		}
+
+		//2.1 stuff
+
+		if (config.features.skybox){
+			glDisable(GL_CULL_FACE ); //stops these weird grey things at the top and bottom
+
+			glUseProgram( skybox_prog.programId() );
+			//enaled
+			glDepthFunc(GL_LEQUAL);
+			glUniformMatrix4fv(0, 1, GL_TRUE, camera.projection().data());
+			glUniformMatrix4fv( 1, 1, GL_TRUE, camera.world_to_camera().data() );
+			glActiveTexture(GL_TEXTURE0);
+			glBindTexture(GL_TEXTURE_CUBE_MAP, skyboxTex);
+			glBindVertexArray( skyboxVAO );
+
+			glActiveTexture(GL_TEXTURE1);
+			glBindTexture(GL_TEXTURE_CUBE_MAP, nightboxTex);
+			//glBindVertexArray( nightboxVAO );
+
+			glUniform1f(2, slider);
+
+			glDrawArrays(GL_TRIANGLES, 0, 36);
+			glDepthFunc(GL_LESS);
+			glBindVertexArray(0 );
+
+			glEnable( GL_CULL_FACE);
+
+
 		}
 	
 	
@@ -577,6 +1030,11 @@ int main( int aArgc, char* aArgv[] ) try
 	}
 	glDeleteTextures(1, &defaultTex);
 
+	if (config.features.skybox){
+		glDeleteVertexArrays(1, &skyboxVAO);
+		glDeleteBuffers(1,&skyboxVBO);
+		glDeleteTextures(1, &skyboxTex);
+	}
 
 	glBindVertexArray(0);
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -611,6 +1069,21 @@ namespace
 		{
 			if( process_key( *state, aKey, aAct, aWindow ) )
 				return;
+		}
+
+		if( GLFW_KEY_P == aKey && GLFW_PRESS == aAct )
+		{	
+			//pause time
+			if (timePaused){
+				timePaused = false;
+			}
+			else{
+				timePaused = true;
+			}
+			//std::print("Paused: {}", timePaused);
+
+			//switch between
+			return;
 		}
 	}
 
