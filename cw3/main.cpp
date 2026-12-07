@@ -442,15 +442,15 @@ int main( int aArgc, char* aArgv[] ) try
 	GLuint skyboxVAO = 0;
 	GLuint skyboxVBO = 0;
 	GLuint nightboxTex = 0;
-	GLuint nightboxVAO = 0;
-	GLuint nightboxVBO = 0;
-	GLuint dynamicTex = 0;
-	GLuint dynamicDepthTex = 0;
-	GLuint dynamicVAO = 0;
-	GLuint dynamicVBO = 0;
+	// GLuint nightboxVAO = 0;
+	// GLuint nightboxVBO = 0;
+	// GLuint dynamicTex = 0;
+	// GLuint dynamicDepthTex = 0;
+	// GLuint dynamicVAO = 0;
+	// GLuint dynamicVBO = 0;
 
 	//GLuint dynamicFBO[6];
-	GLuint dynamicFBO;
+	//GLuint dynamicFBO;
 
 	if (config.features.skybox || config.features.reflections || config.features.dayNightCycle){
 		//means skybox is enabled
