@@ -1,29 +1,28 @@
 #version 430
 
-//basic
 in vec3 v2fPosition;
 in vec3 v2fNormal;
 in vec2 v2fTexCoord;
 
-
 layout( location = 0 ) out vec3 oColor;
-layout( binding = 0) uniform sampler2D uTexture;
+layout( binding = 0 ) uniform sampler2D uTexture;
 
-//camera + scene stuff
-layout( location = 1) uniform vec3 uCameraPos;
+// Camera + scene uniforms
+layout( location = 1 ) uniform vec3 uCameraPos;
 layout( location = 2 ) uniform vec3 uSunDirection;
 layout( location = 3 ) uniform vec3 uSunColor;
 layout( location = 4 ) uniform vec3 uSceneAmbient;
 
+// Material uniforms
 layout( location = 5 ) uniform vec3  uMatKa;
 layout( location = 6 ) uniform vec3  uMatKd;
 layout( location = 7 ) uniform vec3  uMatKs;
 layout( location = 8 ) uniform float uMatNs;
 
-layout( location = 10) uniform int uLightCount;
-layout( location = 11) uniform vec3 uLightPositions[6]; //11..16 again
-
-layout(location = 17) uniform vec3 uLightColors[6]; //17..22 
+// Point lights
+layout( location = 10 ) uniform int  uLightCount;
+layout( location = 11 ) uniform vec3 uLightPositions[6]; // 11..16
+layout( location = 17 ) uniform vec3 uLightColors[6];    // 17..22
 
 void main()
 {   
@@ -47,7 +46,6 @@ void main()
     vec3 ambient = ka * ia;
     oColor = ambient; //default
 
-
     //fix the issue
     if (length(uSunDirection )> 0.0)
     {
@@ -70,7 +68,7 @@ void main()
         vec3 toLight = uLightPositions[i] - v2fPosition;
         float distSq = dot(toLight, toLight);
         vec3 pL = normalize(toLight);
-        vec3 pIL = uLightColors[i]/distSq;
+        vec3 pIL = uLightColors[i] / distSq;
 
         float pNDotL = max(0.0, dot(n, pL));
         vec3 pDiffuse = kd * (pIL/PI);
@@ -84,7 +82,6 @@ void main()
         //oColor += pSpecular + (pDiffuse * max(0.0, dot(n, pL))) + ie;
         oColor += (pDiffuse * pNDotL) + pSpecular + ie;
     }
-
     vec3 normal = normalize(v2fNormal);
     //float nDotL = max( 0.0, dot( normal, vec3(0.0, 1.0, -1.0) ) );
 
